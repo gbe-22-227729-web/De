@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>오토 디펜스 (Auto-Defense)</title>
+    <style>
+        /* --- 기본 스타일 --- */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #2c3e50; /* 어두운 배경 */
+            color: #ecf0f1; /* 밝은 텍스트 */
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* --- UI 레이아웃 --- */
+        #game-container {
+            display: grid;
+            grid-template-columns: 1fr 3fr; /* 메뉴 1: 게임 화면 3 */
+            width: 100%;
+        }
+
+        /* 1. 메뉴 패널 (왼쪽) */
+        #menu-panel {
+            background-color: #34495e;
+            padding: 15px;
+            overflow-y: auto;
+            border-right: 2px solid #2c3e50;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        /* 자원 표시 */
+        .resource-display {
+            font-size: 1.1em;
+            font-weight: bold;
+            padding: 5px;
+            border-bottom: 1px solid #4a627a;
+        }
+
+        .resource-display span {
+            color: #f1c40f; /* 골드 */
+        }
+        #gem-display span {
+            color: #3498db; /* 보석 */
+        }
+        
+        .section-title {
+            font-size: 1.2em;
+            font-weight: bold;
+            margin-top: 10px;
+            color: #bdc3c7;
+        }
+
+        /* 버튼 공통 스타일 */
+        .action-button, .unit-button {
+            padding: 10px;
+            background-color: #1abc9c;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background-color 0.2s;
+            border-radius: 5px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        
+        .action-button:hover:not(:disabled), .unit-button:hover:not(:disabled) {
+            background-color: #16a085;
+        }
+        .action-button:disabled, .unit-button:disabled {
+            background-color: #7f8c8d;
+            cursor: not-allowed;
+        }
+        
+        /* 유닛 구매 버튼 그룹 */
+        #unit-buy-area {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .unit-info-display {
+            font-size: 0.9em;
+            margin-bottom: 5px;
+        }
+
+        /* 2. 게임 화면 (오른쪽) */
+        #game-screen {
+            background-color: #79a87d; /* 잔디 색상 */
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        #defense-area {
+            position: relative;
+            flex-grow: 1;
+        }
+
+        /* --- 게임 요소 스타일 --- */
+        
+        /* 몬스터 */
+        .monster {
+            position: absolute;
+            font-size: 2em;
+            cursor: pointer;
+            transition: left 0.5s linear, top 0.5s linear;
+        }
+        .monster-hp-bar {
+            width: 30px;
+            height: 5px;
+            background-color: #555;
+            border-radius: 2px;
+            overflow: hidden;
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .monster-hp-fill {
+            height: 100%;
+            width: 100%;
+            background-color: #e74c3c;
+            transition: width 0.1s;
+        }
+
+        /* 기지 */
+        #base {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 5em;
+            color: #c0392b;
+            text-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+        }
+        #base-hp-bar {
+            width: 150px;
+            height: 15px;
+            background-color: #555;
+            border-radius: 5px;
+            overflow: hidden;
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            transform: translateY(100px);
+        }
+        #base-hp-fill {
+            height: 100%;
+            width: 100%;
+            background-color: #3498db;
+            transition: width 0.3s;
+        }
+
+        /* 디펜더 (유닛) */
+        .defender {
+            position: absolute;
+            font-size: 1.5em;
+            text-align: center;
+        }
+
+        /* 투사체 (공격 이펙트) */
+        .projectile {
+            position: absolute;
+            width: 5px;
+            height: 5px;
+            background-color: #f1c40f;
+            border-radius: 50%;
+            z-index: 10;
+        }
+        
+        /* 웨이브 정보 */
+        #wave-info {
+            background-color: rgba(0, 0, 0, 0.7);
+            padding: 10px;
+            text-align: center;
+            font-size: 1.3em;
+            font-weight: bold;
+            color: #ecf0f1;
+        }
+
+    </style>
+</head>
+<body onload="loadGame()">
+
+    <div id="game-container">
+        
+        <div id="menu-panel">
+            <h2 style="color: #1abc9c;">⚙️ 방어 시스템</h2>
+
+            <div id="gold-display" class="resource-display">
+                💰 골드: <span id="gold-count">0</span>
+            </div>
+            <div id="gem-display" class="resource-display">
+                💎 보석: <span id="gem-count">0</span>
+            </div>
+            <button class="action-button" onclick="clickGold()">
+                클릭 보상 획득 (+10 골드)
+            </button>
+            
+            <div id="wave-progress" class="resource-display">
+                현재 웨이브: <span id="current-wave">1</span>
+            </div>
+
+            <div class="section-title">🛡️ 디펜더 구매</div>
+            <div id="unit-buy-area">
+                </div>
+
+            <div class="section-title">✨ 영구 업그레이드 (보석)</div>
+            <button id="upgrade-gem-button" class="action-button" onclick="upgradeGem()">
+                골드 획득량 2배 (100 💎)
+            </button>
+            <div id="upgrade-level" style="font-size: 0.9em; margin-top: 5px;">현재 레벨: 1</div>
+            
+            <button class="action-button" style="background-color: #c0392b; margin-top: 20px;" onclick="resetGameConfirmed()">
+                게임 초기화 (영구)
+            </button>
+        </div>
+
+        <div id="game-screen">
+            <div id="wave-info">
+                웨이브 1 시작까지: <span id="wave-timer">30.0</span>s
+            </div>
+
+            <div id="defense-area">
+                <div id="base">🏰</div>
+                <div id="base-hp-bar">
+                    <div id="base-hp-fill"></div>
+                </div>
+                </div>
+            
+        </div>
+    </div>
+
+
+    <script>
+        // --- 1. 전역 변수 및 게임 데이터 ---
+        
+        let gold = 0;
+        let gems = 0;
+        let baseMaxHp = 1000;
+        let baseCurrentHp = 1000;
+        let wave = 1;
+        let waveTimer = 30; // 웨이브 간격
+        let isWaveActive = false;
+        let goldMultiplierLevel = 1;
+
+        let monsterCount = 0; // 현재 맵에 있는 몬스터 수
+        let monstersSpawnedInWave = 0; // 현재 웨이브에서 생성된 몬스터 수
+        let totalMonstersPerWave = 0; // 현재 웨이브에서 생성해야 할 총 몬스터 수
+        
+        let gameLoopInterval;
+        let waveTimerInterval;
+
+        const DEFENDERS = [
+            { id: 'archer', icon: '🏹', name: '궁수', baseDmg: 5, cost: 50, spawnRate: 1000, color: '#f39c12', x: 150, y: 50 }, // x, y는 base-area 기준
+            { id: 'knight', icon: '⚔️', name: '기사', baseDmg: 15, cost: 500, spawnRate: 800, color: '#e67e22', x: 150, y: 150 },
+            { id: 'mage', icon: '🔮', name: '마법사', baseDmg: 50, cost: 5000, spawnRate: 500, color: '#9b59b6', x: 150, y: 250 }
+        ];
+
+        let deployedDefenders = []; // { id: 'unique_id', type: 'archer', level: 1, damage: 5, target: null }
+
+        const UNIT_POSITIONS = [
+            { x: 150, y: 50 },
+            { x: 150, y: 120 },
+            { x: 150, y: 190 },
+            { x: 150, y: 260 },
+            { x: 150, y: 330 }
+        ];
+        
+        // --- 2. 초기화 및 로드/세이브 ---
+
+        function initializeVariables() {
+            gold = 0;
+            gems = 0;
+            baseMaxHp = 1000;
+            baseCurrentHp = 1000;
+            wave = 1;
+            waveTimer = 30;
+            isWaveActive = false;
+            goldMultiplierLevel = 1;
+            monsterCount = 0;
+            monstersSpawnedInWave = 0;
+            totalMonstersPerWave = 0;
+            deployedDefenders = [];
+        }
+
+        function saveGame() {
+            const gameData = {
+                gold: gold,
+                gems: gems,
+                baseMaxHp: baseMaxHp,
+                baseCurrentHp: baseCurrentHp, // 현재 HP는 저장하지 않고, 웨이브 시작 시 Max로 복구
+                wave: wave,
+                goldMultiplierLevel: goldMultiplierLevel,
+                deployedDefenders: deployedDefenders.map(d => ({
+                    type: d.type,
+                    level: d.level
+                })) // 간단하게 저장
+            };
+            localStorage.setItem('autoDefenseSave', JSON.stringify(gameData));
+        }
+
+        function loadGame() {
+            const savedData = localStorage.getItem('autoDefenseSave');
+            if (savedData) {
+                const data = JSON.parse(savedData);
+                gold = data.gold || 0;
+                gems = data.gems || 0;
+                baseMaxHp = data.baseMaxHp || 1000;
+                wave = data.wave || 1;
+                goldMultiplierLevel = data.goldMultiplierLevel || 1;
+                
+                // 디펜더 복구 로직 (복잡하므로 간단하게만)
+                deployedDefenders = [];
+                if (data.deployedDefenders) {
+                    data.deployedDefenders.forEach(savedDef => {
+                        const baseDef = DEFENDERS.find(d => d.id === savedDef.type);
+                        if (baseDef) {
+                            const newDef = {
+                                id: generateUniqueId(),
+                                type: savedDef.type,
+                                icon: baseDef.icon,
+                                name: baseDef.name,
+                                level: savedDef.level,
+                                damage: baseDef.baseDmg * savedDef.level,
+                                spawnRate: baseDef.spawnRate,
+                                color: baseDef.color,
+                                attackTimer: 0,
+                                target: null,
+                                posIndex: deployedDefenders.length // 저장 시 순서대로 배치
+                            };
+                            deployedDefenders.push(newDef);
+                        }
+                    });
+                }
+            }
+            
+            // 웨이브 초기화 및 게임 시작
+            baseCurrentHp = baseMaxHp;
+            setupDefenderButtons();
+            updateAllDisplay();
+            startWaveTimer();
+            startGameLoop();
+        }
+
+        function resetGameConfirmed() {
+            if (confirm("정말로 모든 게임 데이터를 초기화하시겠습니까? (영구 삭제)")) {
+                localStorage.removeItem('autoDefenseSave');
+                location.reload(); 
+            }
+        }
+        
+        // --- 3. UI 및 디스플레이 업데이트 ---
+
+        function updateAllDisplay() {
+            document.getElementById('gold-count').innerText = Math.floor(gold).toLocaleString();
+            document.getElementById('gem-count').innerText = Math.floor(gems).toLocaleString();
+            document.getElementById('current-wave').innerText = wave.toLocaleString();
+
+            // 기지 HP 업데이트
+            const basePercent = (baseCurrentHp / baseMaxHp) * 100;
+            document.getElementById('base-hp-fill').style.width = Math.max(0, basePercent) + '%';
+            
+            // 업그레이드 UI 업데이트
+            const upgradeBtn = document.getElementById('upgrade-gem-button');
+            upgradeBtn.innerText = `골드 획득량 2배 (100 💎)`;
+            upgradeBtn.disabled = gems < 100;
+            document.getElementById('upgrade-level').innerText = `현재 레벨: ${goldMultiplierLevel} (x${Math.pow(2, goldMultiplierLevel).toFixed(0)} 골드)`;
+
+            // 디펜더 배치 시키기
+            renderDefenders();
+        }
+        
+        function setupDefenderButtons() {
+            const container = document.getElementById('unit-buy-area');
+            container.innerHTML = '';
+            
+            DEFENDERS.forEach(defType => {
+                // 해당 타입의 유닛 레벨 계산
+                const unitCount = deployedDefenders.filter(d => d.type === defType.id).length;
+                const nextCost = defType.cost * Math.pow(2, unitCount);
+
+                const button = document.createElement('button');
+                button.className = 'unit-button';
+                button.id = `buy-${defType.id}-button`;
+                button.onclick = () => buyDefender(defType.id, nextCost);
+                
+                button.innerHTML = `
+                    ${defType.icon} ${defType.name} 구매
+                    <div class="unit-info-display">
+                        ${unitCount}개 보유 | 다음 비용: ${nextCost.toLocaleString()} 💰
+                    </div>
+                `;
+                container.appendChild(button);
+            });
+            updateDefenderButtons();
+        }
+
+        function updateDefenderButtons() {
+             DEFENDERS.forEach(defType => {
+                const unitCount = deployedDefenders.filter(d => d.type === defType.id).length;
+                const nextCost = defType.cost * Math.pow(2, unitCount);
+                
+                const button = document.getElementById(`buy-${defType.id}-button`);
+                if (button) {
+                    button.disabled = gold < nextCost || deployedDefenders.length >= UNIT_POSITIONS.length;
+                    button.querySelector('.unit-info-display').innerHTML = `
+                        ${unitCount}개 보유 | 다음 비용: ${nextCost.toLocaleString()} 💰
+                    `;
+                    if (deployedDefenders.length >= UNIT_POSITIONS.length) {
+                         button.querySelector('.unit-info-display').innerHTML = `배치 공간 부족! (최대 ${UNIT_POSITIONS.length}개)`;
+                    }
+                }
+            });
+        }
+        
+        function renderDefenders() {
+            const defenseArea = document.getElementById('defense-area');
+            // 기존 디펜더 제거
+            document.querySelectorAll('.defender').forEach(el => el.remove());
+
+            // 새로운 디펜더 렌더링
+            deployedDefenders.forEach((def, index) => {
+                const pos = UNIT_POSITIONS[index];
+                if (!pos) return; 
+
+                const defEl = document.createElement('div');
+                defEl.className = 'defender';
+                defEl.id = `def-${def.id}`;
+                defEl.style.left = `${pos.x}px`;
+                defEl.style.top = `${pos.y}px`;
+                defEl.innerHTML = `
+                    <span style="color: ${def.color}; font-size: 1.5em;">${def.icon}</span>
+                    <div style="font-size: 0.7em;">Lv.${def.level}</div>
+                    <div style="font-size: 0.6em; color: #bbb;">${def.damage.toLocaleString()} Dmg</div>
+                `;
+                defenseArea.appendChild(defEl);
+                def.x = pos.x; 
+                def.y = pos.y;
+                def.posIndex = index;
+            });
+        }
+        
+        // --- 4. 게임 로직 및 타이머 ---
+
+        function startGameLoop() {
+            if (gameLoopInterval) clearInterval(gameLoopInterval);
+            gameLoopInterval = setInterval(gameLoop, 50); // 20 FPS
+        }
+
+        function startWaveTimer() {
+            if (waveTimerInterval) clearInterval(waveTimerInterval);
+            waveTimer = 30; // 30초 카운트 다운
+            document.getElementById('wave-info').style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
+            document.getElementById('wave-info').innerHTML = `
+                다음 웨이브 시작까지: <span id="wave-timer">${waveTimer.toFixed(1)}</span>s
+            `;
+            
+            waveTimerInterval = setInterval(() => {
+                if (isWaveActive) return;
+
+                waveTimer -= 0.1;
+                document.getElementById('wave-timer').innerText = Math.max(0, waveTimer).toFixed(1);
+
+                if (waveTimer <= 0) {
+                    clearInterval(waveTimerInterval);
+                    startWave();
+                }
+            }, 100);
+        }
+
+        function gameLoop() {
+            if (baseCurrentHp <= 0) {
+                 gameOver();
+                 return;
+            }
+
+            // 몬스터 움직임 및 공격
+            document.querySelectorAll('.monster').forEach(monsterEl => {
+                const monId = monsterEl.id.replace('mon-', '');
+                const monster = monsters.find(m => m.id === monId);
+
+                if (!monster) {
+                    monsterEl.remove();
+                    return;
+                }
+                
+                // 몬스터 이동
+                const moveSpeed = 0.5; // 고정 속도
+                const currentX = parseFloat(monsterEl.style.left);
+                
+                // 기지(x=10)를 향해 이동
+                if (currentX > 50) { 
+                    monsterEl.style.left = `${currentX - moveSpeed}px`;
+                    monster.x = currentX - moveSpeed; 
+                } else {
+                    // 기지에 도달, 공격
+                    if (!monster.isAttacking) {
+                        monster.isAttacking = true;
+                        
+                        // 공격 주기 설정
+                        const attackInterval = 1000; 
+                        monster.attackInterval = setInterval(() => {
+                            baseCurrentHp -= monster.damage;
+                            updateAllDisplay();
+                            logToGameScreen(`🚨 ${monster.name}이 기지를 ${monster.damage} 공격`);
+
+                            if (baseCurrentHp <= 0) {
+                                clearInterval(monster.attackInterval);
+                                gameOver();
+                            }
+                        }, attackInterval);
+                    }
+                }
+            });
+            
+            // 디펜더 공격
+            deployedDefenders.forEach(defender => {
+                defender.attackTimer += 50; 
+                
+                // 쿨타임 체크
+                if (defender.attackTimer >= defender.spawnRate) {
+                    // 가장 가까운 몬스터 찾기 (혹은 가장 오래된 몬스터)
+                    let targetMonster = null;
+                    if (monsters.length > 0) {
+                         targetMonster = monsters[0]; // 가장 먼저 생성된 몬스터 공격
+                    }
+
+                    if (targetMonster) {
+                         // 투사체 발사 시각 효과
+                         createProjectile(defender, targetMonster);
+                        
+                         // 데미지 계산 및 적용
+                         const totalDmg = defender.damage;
+                         targetMonster.currentHp -= totalDmg;
+                         defender.attackTimer = 0; // 쿨타임 초기화
+                         
+                         logToGameScreen(`✨ ${defender.name}이 ${targetMonster.name}을 ${totalDmg} 공격`);
+                         
+                         // UI 업데이트
+                         updateMonsterUI(targetMonster);
+                         
+                         if (targetMonster.currentHp <= 0) {
+                            monsterKilled(targetMonster);
+                         }
+                    } else {
+                        defender.attackTimer = defender.spawnRate - 100; // 몬스터 없으면 대기
+                    }
+                }
+            });
+
+            // 몬스터 스폰 체크 (웨이브 활성화 시)
+            if (isWaveActive && monsterSpawnTimer <= 0) {
+                spawnMonster();
+                monsterSpawnTimer = monsterSpawnInterval;
+            } else if (isWaveActive) {
+                monsterSpawnTimer -= 50;
+            }
+
+
+            updateAllDisplay();
+            saveGame();
+        }
+        
+        function gameOver() {
+            clearInterval(gameLoopInterval);
+            clearInterval(waveTimerInterval);
+            
+            document.getElementById('wave-info').style.backgroundColor = '#c0392b';
+            document.getElementById('wave-info').innerText = `게임 오버! 최종 웨이브: ${wave}`;
+            
+            // 모든 몬스터 공격 중지
+            monsters.forEach(m => {
+                if (m.attackInterval) clearInterval(m.attackInterval);
+            });
+            
+            alert(`게임 오버! 당신은 웨이브 ${wave}에서 기지를 잃었습니다.`);
+            // 재도전 버튼 등을 표시할 수 있으나, 여기서는 단순 초기화만 안내
+        }
+
+        // --- 5. 몬스터/웨이브 로직 ---
+        let monsters = []; // { id: 'mon-xxx', name: 'Goblin', maxHp: 100, currentHp: 100, damage: 10, x: 800, y: 100, isAttacking: false, attackInterval: null }
+        let monsterSpawnInterval = 3000;
+        let monsterSpawnTimer = 0;
+
+        function startWave() {
+            isWaveActive = true;
+            monstersSpawnedInWave = 0;
+            
+            // 웨이브가 높아질수록 몬스터 수 증가
+            totalMonstersPerWave = 10 + wave * 3;
+            monsterSpawnInterval = 3000 - Math.min(2000, wave * 50); // 스폰 속도 증가
+            monsterSpawnTimer = 0;
+
+            document.getElementById('wave-info').style.backgroundColor = '#2ecc71';
+            document.getElementById('wave-info').innerText = `웨이브 ${wave} 진행 중... (0/${totalMonstersPerWave})`;
+        }
+        
+        function spawnMonster() {
+            if (monstersSpawnedInWave >= totalMonstersPerWave) {
+                if (monsterCount === 0) {
+                    endWave();
+                }
+                return;
+            }
+            
+            monstersSpawnedInWave++;
+            monsterCount++;
+            
+            // 몬스터 스탯 계산 (웨이브에 따라 증가)
+            const monsterHp = 100 + wave * 50;
+            const monsterDmg = 5 + wave * 2;
+            const monId = generateUniqueId();
+            
+            // 랜덤 Y 위치 (방어 구역 높이 내에서)
+            const defenseAreaHeight = document.getElementById('defense-area').clientHeight;
+            const randomY = Math.max(50, Math.floor(Math.random() * (defenseAreaHeight - 100))); 
+
+            const newMonster = {
+                id: monId,
+                name: '슬라임',
+                icon: '🦠',
+                maxHp: monsterHp,
+                currentHp: monsterHp,
+                damage: monsterDmg,
+                x: 800, // 화면 오른쪽 끝에서 스폰
+                y: randomY,
+                isAttacking: false,
+                attackInterval: null
+            };
+            monsters.push(newMonster);
+            renderMonster(newMonster);
+
+            document.getElementById('wave-info').innerText = `웨이브 ${wave} 진행 중... (${monstersSpawnedInWave}/${totalMonstersPerWave})`;
+        }
+        
+        function renderMonster(monster) {
+            const defenseArea = document.getElementById('defense-area');
+            const monEl = document.createElement('div');
+            monEl.className = 'monster';
+            monEl.id = `mon-${monster.id}`;
+            monEl.style.left = `${monster.x}px`;
+            monEl.style.top = `${monster.y}px`;
+            monEl.innerHTML = `
+                <div class="monster-hp-bar"><div class="monster-hp-fill" id="hp-fill-${monster.id}"></div></div>
+                ${monster.icon}
+            `;
+            defenseArea.appendChild(monEl);
+        }
+        
+        function updateMonsterUI(monster) {
+            const hpFill = document.getElementById(`hp-fill-${monster.id}`);
+            if (hpFill) {
+                const percent = (monster.currentHp / monster.maxHp) * 100;
+                hpFill.style.width = Math.max(0, percent) + '%';
+            }
+        }
+        
+        function monsterKilled(monster) {
+             if (monster.attackInterval) clearInterval(monster.attackInterval);
+             
+             // 몬스터 엘리먼트 제거
+             document.getElementById(`mon-${monster.id}`).remove();
+             
+             // 배열에서 제거
+             monsters = monsters.filter(m => m.id !== monster.id);
+
+             monsterCount--;
+
+             // 보상
+             const goldReward = Math.floor(monster.maxHp * 0.5 * Math.pow(2, goldMultiplierLevel));
+             const gemReward = wave >= 5 ? 1 : 0; // 웨이브 5부터 보석 드랍
+             
+             gold += goldReward;
+             gems += gemReward;
+
+             logToGameScreen(`💰 +${goldReward.toLocaleString()} 골드 (킬)`);
+             if (gemReward > 0) logToGameScreen(`💎 +${gemReward} 보석 (킬)`);
+             
+             if (monstersSpawnedInWave >= totalMonstersPerWave && monsterCount === 0) {
+                 endWave();
+             }
+        }
+
+        function endWave() {
+            isWaveActive = false;
+            wave++;
+            
+            // 웨이브 클리어 보상 (골드)
+            const clearReward = baseMaxHp * 2 * Math.pow(2, goldMultiplierLevel);
+            gold += clearReward;
+            logToGameScreen(`🎉 웨이브 ${wave-1} 클리어! +${clearReward.toLocaleString()} 골드 보상`);
+            
+            // 기지 HP 회복
+            baseCurrentHp = baseMaxHp;
+            
+            startWaveTimer();
+        }
+
+        // --- 6. 액션 및 업그레이드 ---
+
+        function clickGold() {
+            const amount = 10 * Math.pow(2, goldMultiplierLevel);
+            gold += amount;
+            updateAllDisplay();
+            logToGameScreen(`💰 +${amount.toLocaleString()} 골드 (클릭)`);
+        }
+        
+        function upgradeGem() {
+            const cost = 100;
+            if (gems < cost) {
+                alert("보석이 부족합니다. (100 💎 필요)");
+                return;
+            }
+            
+            gems -= cost;
+            goldMultiplierLevel++;
+            
+            alert(`골드 획득량 레벨 ${goldMultiplierLevel} 달성! 획득량이 ${Math.pow(2, goldMultiplierLevel).toFixed(0)}배가 됩니다.`);
+            updateAllDisplay();
+        }
+        
+        function buyDefender(typeId, cost) {
+            if (gold < cost) return;
+            if (deployedDefenders.length >= UNIT_POSITIONS.length) {
+                alert("더 이상 유닛을 배치할 공간이 없습니다.");
+                return;
+            }
+            
+            gold -= cost;
+            const baseDef = DEFENDERS.find(d => d.id === typeId);
+            
+            if (baseDef) {
+                const newDef = {
+                    id: generateUniqueId(),
+                    type: typeId,
+                    icon: baseDef.icon,
+                    name: baseDef.name,
+                    level: 1,
+                    damage: baseDef.baseDmg,
+                    spawnRate: baseDef.spawnRate,
+                    color: baseDef.color,
+                    attackTimer: 0,
+                    target: null,
+                    posIndex: deployedDefenders.length
+                };
+                deployedDefenders.push(newDef);
+                
+                logToGameScreen(`🛡️ ${baseDef.name}을(를) ${cost.toLocaleString()} 골드로 구매하고 배치했습니다.`);
+                
+                // 버튼 UI 업데이트
+                setupDefenderButtons(); 
+            }
+            updateAllDisplay();
+        }
+        
+        // --- 7. 유틸리티 및 이펙트 ---
+        
+        function generateUniqueId() {
+            return Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
+        }
+        
+        // 간단한 로그 함수 (게임 화면에 띄우는 용도)
+        function logToGameScreen(message) {
+            // 현재는 콘솔에만 출력하고, 실제 게임 화면에 로그를 띄우는 기능은 생략
+            // console.log(message);
+        }
+        
+        // 투사체 발사 시각 효과 (간단 구현)
+        function createProjectile(defender, target) {
+            const defenseArea = document.getElementById('defense-area');
+            const proj = document.createElement('div');
+            proj.className = 'projectile';
+            
+            // 시작 위치: 디펜더 위치 (HTML에서 설정된 x, y 사용)
+            proj.style.left = `${defender.x + 10}px`;
+            proj.style.top = `${defender.y + 10}px`;
+            
+            defenseArea.appendChild(proj);
+
+            // 목표 위치: 몬스터 위치 (몬스터는 좌측으로 이동 중이므로, 현재 x 사용)
+            const targetEl = document.getElementById(`mon-${target.id}`);
+            if (!targetEl) {
+                proj.remove();
+                return;
+            }
+            const targetRect = targetEl.getBoundingClientRect();
+            const defenseAreaRect = defenseArea.getBoundingClientRect();
+            
+            // 상대 좌표 계산
+            const targetX = target.x + targetRect.width / 2;
+            const targetY = target.y + targetRect.height / 2;
+
+            // 애니메이션
+            const duration = 200; // 0.2초
+            
+            proj.style.transition = `left ${duration}ms linear, top ${duration}ms linear`;
+            
+            // DOM 업데이트를 위한 짧은 지연
+            setTimeout(() => {
+                proj.style.left = `${targetX}px`;
+                proj.style.top = `${targetY}px`;
+            }, 5); 
+
+            // 도착 후 제거
+            setTimeout(() => {
+                proj.remove();
+            }, duration + 50);
+        }
+
+    </script>
+
+</body>
+</html>
